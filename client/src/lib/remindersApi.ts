@@ -18,6 +18,8 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query'
 
+import { formatClock } from './time.ts'
+
 /**
  * `IDLE` is reactive — the clock is reset by logging. `SCHEDULE` is absolute —
  * it fires at the times you picked whether or not anything was logged. A
@@ -270,15 +272,15 @@ export function timeToMinutes(value: string): number | null {
 export function formatTimeMin(minutes: number): string {
   const m = ((Math.round(minutes) % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY
   const d = new Date(2000, 0, 1, Math.floor(m / 60), m % 60)
-  return new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(d)
+  return formatClock(d.getTime())
 }
 
-/** Ascending regardless of the order they were entered in. "9:00 AM, 9:00 PM". */
+/** Ascending regardless of the order they were entered in. "9:00 am, 9:00 pm". */
 export function formatTimes(timesMin: number[]): string {
   return sortTimes(timesMin).map(formatTimeMin).join(', ')
 }
 
-/** The same list as a sentence: "9:00 AM and 9:00 PM". */
+/** The same list as a sentence: "9:00 am and 9:00 pm". */
 export function formatTimesPhrase(timesMin: number[]): string {
   const parts = sortTimes(timesMin).map(formatTimeMin)
   if (parts.length <= 1) return parts[0] ?? ''
@@ -325,7 +327,7 @@ export function formatDays(days: number[]): string {
 }
 
 /**
- * "9:00 AM, 9:00 PM · weekdays" — the compact form, for a summary row.
+ * "9:00 am, 9:00 pm · weekdays" — the compact form, for a summary row.
  *
  * Long lists collapse to a count. Eight times spelled out is 70-odd characters,
  * which wraps a 60px row into three lines at 390px and stops being scannable

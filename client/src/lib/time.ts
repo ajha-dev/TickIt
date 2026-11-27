@@ -19,10 +19,16 @@ export function deviceZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone
 }
 
+/**
+ * Twelve-hour, always — the household reads the log as "3:24 pm", and a
+ * 24-hour column was a translation step at 3am. Forced rather than taken from
+ * the locale, because Intl ignores the phone's own 24-hour switch and would
+ * otherwise flip formats between devices.
+ */
 const clockFormat = new Intl.DateTimeFormat(undefined, {
-  hour: '2-digit',
+  hour: 'numeric',
   minute: '2-digit',
-  hourCycle: 'h23',
+  hourCycle: 'h12',
 })
 
 const dayFormat = new Intl.DateTimeFormat(undefined, {
@@ -31,9 +37,9 @@ const dayFormat = new Intl.DateTimeFormat(undefined, {
   month: 'short',
 })
 
-/** UTC epoch ms → local wall clock, e.g. `03:41`. */
+/** UTC epoch ms → local wall clock, e.g. `3:41 am`. Lower-case in every locale. */
 export function formatClock(ms: number): string {
-  return clockFormat.format(new Date(ms))
+  return clockFormat.format(new Date(ms)).toLowerCase()
 }
 
 /** UTC epoch ms → local day label, e.g. `Sat 27 Jul`. */

@@ -13,6 +13,7 @@ import { safeColour } from '../lib/colours.ts'
 import { useGridReorder } from '../lib/gridReorder.ts'
 import { hapticLog, hapticStop, hapticUndo } from '../lib/haptics.ts'
 import { isPending, useOutbox } from '../lib/outbox.ts'
+import { summariseReminder, useReminders } from '../lib/remindersApi.ts'
 import {
   useCaptureValues,
   useCountSpan,
@@ -30,7 +31,7 @@ import type { Event, Profile, Tracker } from '../types.ts'
 
 const HOUR_MS = 60 * 60 * 1000
 
-/** A few hours of a personal log; the contract's own ceiling, as a guard. */
+/** A week of a busy log (a newborn's is ~50 a day); the contract's own ceiling. */
 const RECENT_LIMIT = 1000
 
 interface Conflict {
@@ -143,39 +144,47 @@ export function Home({
   const runningTrackerIds = useMemo(() => new Set(running.map((e) => e.trackerId)), [running])
 
   /**
-   * Recent history, fetched only when some tracker shows gaps — contractions
-   * need the last few to say "since last" and fill the last-hour card; nothing else on this
-   * screen looks backwards.
+   * The last week, for "since last" on every tile and the contractions'
+   * last-hour card.
    *
    * The window is pinned to the hour so its query key changes once an hour,
-   * not every render: it always reaches at least 3h back (past GAP_BREAK_MS,
-   * and the summary's hour), and its end runs ahead of now so a span started
-   * or stopped from here lands in this cache straight away.
+   * not every render, and its end runs ahead of now so anything logged from
+   * here lands in this cache straight away. A tracker untouched for a week
+   * simply shows no "since last" — at that distance it is not a countdown.
    */
   const gapTrackers = useMemo(() => trackers.filter((t) => t.type === 'INTERVAL' && t.gaps), [trackers])
   const hour = Math.floor(useNow(60_000) / HOUR_MS) * HOUR_MS
   const recentQuery = useEventRange(
-    gapTrackers.length > 0 ? profileId : undefined,
-    hour - 3 * HOUR_MS,
+    profileId,
+    hour - 7 * 24 * HOUR_MS,
     hour + 2 * HOUR_MS,
     RECENT_LIMIT,
   )
   const recent = useMemo(() => {
-    if (gapTrackers.length === 0) return []
     const byId = new Map<string, Event>()
     for (const e of recentQuery.data ?? []) byId.set(e.id, e)
     for (const e of running) byId.set(e.id, e)
     return [...byId.values()]
-  }, [gapTrackers.length, recentQuery.data, running])
+  }, [recentQuery.data, running])
+  /** Moments and spans alike — a span counts from its start, as feeds are spaced. */
   const lastStartByTracker = useMemo(() => {
     const map = new Map<string, number>()
     for (const e of recent) {
-      if (e.type !== 'INTERVAL') continue
       const seen = map.get(e.trackerId)
       if (seen === undefined || e.startAt > seen) map.set(e.trackerId, e.startAt)
     }
     return map
   }, [recent])
+
+  /** One phrase per tracker that has a reminder, for its tile. */
+  const remindersQuery = useReminders(profileId)
+  const reminderByTracker = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const r of remindersQuery.data ?? []) {
+      map.set(r.trackerId, r.enabled ? `reminds ${summariseReminder(r)}` : 'reminder paused')
+    }
+    return map
+  }, [remindersQuery.data])
 
   /**
    * Reorder writes the same `sortOrder` the server sorts on, so the grid you
@@ -543,7 +552,8 @@ export function Home({
                     <TrackerTile
                       tracker={tracker}
                       running={runningTrackerIds.has(tracker.id)}
-                      lastStartAt={tracker.gaps ? lastStartByTracker.get(tracker.id) : undefined}
+                      lastStartAt={lastStartByTracker.get(tracker.id)}
+                      reminder={reminderByTracker.get(tracker.id)}
                       onTap={() => onTapTracker(tracker)}
                       label={editing ? `Edit ${tracker.name}` : undefined}
                     />

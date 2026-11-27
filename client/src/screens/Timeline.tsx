@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import { ApiError } from '../api.ts'
 import { EventRow } from '../components/EventRow.tsx'
 import { DayPickerSheet } from '../components/DayPickerSheet.tsx'
 import { EventSheet, type EventPatch } from '../components/EventSheet.tsx'
+import { Sheet } from '../components/Sheet.tsx'
+import { safeColour } from '../lib/colours.ts'
 import { addDays, endOfDay, formatDayHeading, startOfDay } from '../lib/days.ts'
 import { hapticUndo } from '../lib/haptics.ts'
 import { useDeleteEvent, useEventRange, useRunning, useTrackers, useUpdateEvent } from '../lib/queries.ts'
@@ -75,6 +77,15 @@ export function TimelineScreen({ profile }: { profile: Profile }) {
   // asked in this context.
   useEffect(() => setShowArchived(false), [profileId])
 
+  /**
+   * One tracker, or all of them — the Dashboard's picker, applied to the list.
+   * Component state for the same reason as `showArchived`: a list that quietly
+   * stays filtered next time is a list you stop trusting.
+   */
+  const [filterId, setFilterId] = useState<string | null>(null)
+  const [pickingFilter, setPickingFilter] = useState(false)
+  useEffect(() => setFilterId(null), [profileId])
+
   const trackerById = useMemo(() => {
     const map = new Map<string, Tracker>()
     for (const t of trackersQuery.data ?? []) map.set(t.id, t)
@@ -142,7 +153,17 @@ export function TimelineScreen({ profile }: { profile: Profile }) {
     [trackerById],
   )
 
-  const archivedCount = useMemo(() => events.filter(isArchived).length, [events, isArchived])
+  const filtered = useMemo(
+    () => (filterId === null ? events : events.filter((e) => e.trackerId === filterId)),
+    [events, filterId],
+  )
+  const filterTracker = filterId === null ? undefined : trackerById.get(filterId)
+  const filterChoices = useMemo(
+    () => (trackersQuery.data ?? []).filter((t) => t.archivedAt === null || t.id === filterId),
+    [trackersQuery.data, filterId],
+  )
+
+  const archivedCount = useMemo(() => filtered.filter(isArchived).length, [filtered, isArchived])
 
   /**
    * Revealed events keep their place in the day rather than collecting at the
@@ -151,8 +172,8 @@ export function TimelineScreen({ profile }: { profile: Profile }) {
    * what says "archived".
    */
   const shown = useMemo(
-    () => (showArchived ? events : events.filter((e) => !isArchived(e))),
-    [events, showArchived, isArchived],
+    () => (showArchived ? filtered : filtered.filter((e) => !isArchived(e))),
+    [filtered, showArchived, isArchived],
   )
 
   const truncated = (eventsQuery.data?.length ?? 0) >= LIMIT
@@ -208,6 +229,13 @@ export function TimelineScreen({ profile }: { profile: Profile }) {
         archivedShown={showArchived}
         loading={eventsQuery.isFetching}
         onOpenCalendar={() => setPickingDay(true)}
+        filter={
+          <FilterButton
+            tracker={filterTracker}
+            onOpen={() => setPickingFilter(true)}
+            onClear={() => setFilterId(null)}
+          />
+        }
       />
 
       <main className="pad-safe-x pad-tabs flex-1 pt-3">
@@ -225,6 +253,20 @@ export function TimelineScreen({ profile }: { profile: Profile }) {
               className="tap mt-4 h-12 w-full rounded-xl border border-ink-600 bg-ink-800 text-[15px]"
             >
               Try again
+            </button>
+          </div>
+        ) : shown.length === 0 && filterId !== null && archivedCount === 0 ? (
+          <div className="rounded-tile hairline bg-ink-850 p-5">
+            <p className="stencil">nothing for this filter</p>
+            <p className="mt-2.5 text-[19px] leading-snug tracking-[-0.02em] text-balance">
+              No {filterTracker?.name ?? 'entries for this tracker'} on {formatDay(day)}.
+            </p>
+            <button
+              type="button"
+              onClick={() => setFilterId(null)}
+              className="tap mt-4 h-12 w-full rounded-xl border border-ink-600 bg-ink-800 text-[15px]"
+            >
+              Show every tracker
             </button>
           </div>
         ) : shown.length === 0 ? (
@@ -299,6 +341,42 @@ export function TimelineScreen({ profile }: { profile: Profile }) {
         onClose={() => setPickingDay(false)}
       />
 
+      <Sheet
+        open={pickingFilter}
+        onClose={() => setPickingFilter(false)}
+        eyebrow="filter"
+        title="What to show"
+      >
+        {[null, ...filterChoices].map((candidate) => {
+          const id = candidate?.id ?? null
+          const current = id === filterId
+          return (
+            <button
+              key={id ?? '*all'}
+              type="button"
+              onClick={() => {
+                setFilterId(id)
+                setPickingFilter(false)
+              }}
+              aria-current={current ? 'true' : undefined}
+              className={`tap flex h-[60px] w-full items-center gap-3 rounded-2xl border px-4 text-left text-[17px] ${
+                current ? 'border-mauve/55 bg-mauve/10' : 'border-ink-600 bg-ink-700'
+              }`}
+            >
+              <span
+                aria-hidden
+                className="size-2.5 shrink-0 rounded-full"
+                style={{ background: candidate ? safeColour(candidate.colour) : 'var(--color-text-dim)' }}
+              />
+              <span className="min-w-0 flex-1 truncate">{candidate ? candidate.name : 'All trackers'}</span>
+              {candidate ? (
+                <span className="stencil">{candidate.type === 'INTERVAL' ? 'span' : 'moment'}</span>
+              ) : null}
+            </button>
+          )
+        })}
+      </Sheet>
+
       {editing ? (
         <EventSheet
           event={editing}
@@ -332,6 +410,7 @@ function DayPicker({
   archivedShown,
   loading,
   onOpenCalendar,
+  filter,
 }: {
   day: number
   onChange: (next: number) => void
@@ -343,6 +422,8 @@ function DayPicker({
   archivedShown: boolean
   loading: boolean
   onOpenCalendar: () => void
+  /** The tracker filter control, under the count. */
+  filter: ReactNode
 }) {
   const heading = formatDayHeading(day)
   const today = startOfDay(Date.now())
@@ -397,6 +478,56 @@ function DayPicker({
                     : ` · ${archivedCount} archived`
               }`}
       </p>
+
+      <div className="mt-2 flex justify-center">{filter}</div>
+    </div>
+  )
+}
+
+/** "All trackers ▾", or the one being shown with a way straight back to all. */
+function FilterButton({
+  tracker,
+  onOpen,
+  onClear,
+}: {
+  tracker: Tracker | undefined
+  onOpen: () => void
+  onClear: () => void
+}) {
+  return (
+    <div className="flex items-center gap-1.5">
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label={tracker ? `Showing ${tracker.name}. Change filter` : 'Showing all trackers. Filter'}
+        className={`tap flex h-9 max-w-[240px] items-center gap-2 rounded-full border px-3.5 text-[13px] ${
+          tracker ? 'border-mauve/55 bg-mauve/10 text-text' : 'border-ink-700 bg-ink-850 text-text-dim'
+        }`}
+      >
+        {tracker ? (
+          <span
+            aria-hidden
+            className="size-2 shrink-0 rounded-full"
+            style={{ background: safeColour(tracker.colour) }}
+          />
+        ) : null}
+        <span className="truncate">{tracker ? tracker.name : 'All trackers'}</span>
+        <svg viewBox="0 0 24 24" className="size-3 shrink-0" fill="none" aria-hidden>
+          <path d="M6 9.5l6 6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {tracker ? (
+        <button
+          type="button"
+          onClick={onClear}
+          aria-label="Show all trackers"
+          className="tap flex size-9 items-center justify-center rounded-full border border-ink-700 bg-ink-850 text-text-dim"
+        >
+          <svg viewBox="0 0 24 24" className="size-3.5" fill="none" aria-hidden>
+            <path d="M7 7l10 10M17 7L7 17" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+        </button>
+      ) : null}
     </div>
   )
 }

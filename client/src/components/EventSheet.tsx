@@ -257,7 +257,7 @@ export function EventSheet({
       title={name}
       body={
         tracker
-          ? 'Times are your local clock. Correcting one marks the event as edited.'
+          ? 'Times are your local clock.'
           : 'This tracker has been deleted. The event can still be corrected or removed.'
       }
     >
@@ -285,6 +285,22 @@ export function EventSheet({
                     : undefined
             }
             onClear={partsAreEmpty(end) ? undefined : () => setEnd(EMPTY_PARTS)}
+          />
+        ) : null}
+
+        {/* Most entries are written up afterwards from a note like "Right 15
+            min", so the end is usually a length, not a clock time. Not on a
+            counted span, whose end is its last tap. */}
+        {isSpan && storedTicks === null && nextStart !== null ? (
+          <QuickLengths
+            current={duration}
+            onPick={(ms) => {
+              const at = nextStart + ms
+              setEnd(toLocalParts(at))
+              // Exact, not rounded to the minute the field shows: a start with
+              // seconds on it would otherwise come back as "14m 30s".
+              setEndBaseline(at)
+            }}
           />
         ) : null}
 
@@ -576,6 +592,42 @@ function ValueField({
           className="h-[60px] w-full rounded-2xl border border-ink-600 bg-ink-700 px-4 text-[17px] outline-none focus:border-periwinkle"
         />
       ) : null}
+    </div>
+  )
+}
+
+const QUICK_LENGTHS_MIN = [5, 10, 15, 20, 30] as const
+
+/** "+15m" — sets the end that long after the start. */
+function QuickLengths({
+  current,
+  onPick,
+}: {
+  /** The length on the form now, to mark the chip that matches it. */
+  current: number | null
+  onPick: (ms: number) => void
+}) {
+  return (
+    <div role="group" aria-label="Set the end from a length" className="-mt-1.5 flex gap-2">
+      {QUICK_LENGTHS_MIN.map((min) => {
+        const ms = min * 60_000
+        const selected = current === ms
+        return (
+          <button
+            key={min}
+            type="button"
+            onClick={() => onPick(ms)}
+            aria-pressed={selected}
+            aria-label={`Ends ${min} minutes after it started`}
+            // Five across, sharing the row evenly, at any phone width.
+            className={`tap digits h-11 min-w-0 flex-1 rounded-full border text-[14px] ${
+              selected ? 'border-mauve bg-mauve/12 text-text' : 'border-ink-600 bg-ink-700 text-text-dim'
+            }`}
+          >
+            +{min}m
+          </button>
+        )
+      })}
     </div>
   )
 }

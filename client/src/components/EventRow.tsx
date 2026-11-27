@@ -14,8 +14,11 @@ import type { Event, Tracker } from '../types.ts'
  * those nine pixels, which is the only place THEME.md allows it.
  *
  * Time sits left of the rail in mono digits so a column of them scans as a
- * column. Everything else — duration, values, note, the "edited" marker — hangs
- * to the right at the quiet end of the contrast range.
+ * column, with a span's end under its start. Everything else — duration,
+ * values, note — hangs to the right at the quiet end of the contrast range.
+ *
+ * No "edited" marker: corrections are routine here (most of a day is entered
+ * after the fact), and a row of them was noise. The edit sheet still says so.
  */
 export function EventRow({
   event,
@@ -43,7 +46,6 @@ export function EventRow({
 
   const isSpan = event.type === 'INTERVAL'
   const running = isSpan && event.endAt === null
-  const wasEdited = event.updatedAt !== event.createdAt
 
   const count = event.ticks?.length ?? null
   /**
@@ -60,15 +62,23 @@ export function EventRow({
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`${name} at ${formatClock(event.startAt)}. Edit`}
+      aria-label={`${name} at ${formatClock(event.startAt)}${
+        isSpan && event.endAt !== null && !instantaneous ? ` until ${formatClock(event.endAt)}` : ''
+      }. Edit`}
       className="tap flex w-full items-stretch gap-3 rounded-xl py-2.5 pr-2 pl-1 text-left active:bg-ink-850"
     >
+      {/* Start over end, so the column still scans as one column of starts.
+          Wide enough for "12:45 pm" without wrapping. */}
       <span
-        className={`digits w-[42px] shrink-0 pt-[3px] text-[13px] tracking-[-0.02em] ${
+        aria-hidden
+        className={`digits flex w-[70px] shrink-0 flex-col gap-1 pt-[3px] text-[13px] leading-tight tracking-[-0.02em] ${
           running ? 'text-mauve' : 'text-text-dim'
         }`}
       >
-        {formatClock(event.startAt)}
+        <span className="whitespace-nowrap">{formatClock(event.startAt)}</span>
+        {isSpan && event.endAt !== null && !instantaneous ? (
+          <span className="whitespace-nowrap opacity-60">{formatClock(event.endAt)}</span>
+        ) : null}
       </span>
 
       {/* The negative margin is what makes the rail continuous: it reaches out
@@ -153,12 +163,7 @@ export function EventRow({
           <span className="mt-1.5 block text-[13px] leading-snug text-text-dim">{event.note}</span>
         ) : null}
 
-        {/* The whole audit story, and deliberately the quietest thing on the
-            row: enough to tell a reconstructed time from a recorded one, never
-            enough to distract from the log itself. */}
         {below ? <span className="stencil mt-1.5 block text-mauve/75">{below}</span> : null}
-
-        {wasEdited ? <span className="stencil mt-1.5 block opacity-70">edited</span> : null}
       </span>
     </button>
   )
