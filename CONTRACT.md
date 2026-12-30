@@ -119,12 +119,19 @@ All responses are JSON. Errors: `{ error: string }` with 400 / 404 / 409.
 ### Trackers
 - `GET /api/trackers?profileId=…` → `Tracker[]` (sorted by `sortOrder`, then `createdAt`)
 - `POST /api/trackers` `{ profileId, name, type, colour?, icon?, fields?, counter?, gaps? }` → `Tracker`
-- `PATCH /api/trackers/:id` `{ name?, colour?, icon?, sortOrder?, archivedAt?, fields?, counter?, gaps? }` → `Tracker`
+- `PATCH /api/trackers/:id` `{ name?, colour?, icon?, sortOrder?, archivedAt?, fields?, counter?, gaps?, renames? }` → `Tracker`
   `counter` defaults to `false`. **400 `COUNTER_NOT_ALLOWED`** for `counter: true`
   on an `INSTANT` tracker — a Moment has no duration to count within. Unlike
   `type`, `counter` **is** changeable after creation; see Counted spans.
   `gaps` follows the same rules: defaults to `false`, changeable, and
   **400 `GAPS_NOT_ALLOWED`** for `gaps: true` on an `INSTANT`.
+  `renames` is `{ fieldId, from, to }[]`: CHOICE options renamed in place. Events
+  store the option text, so every past event of this tracker holding `from`
+  under `fieldId` is rewritten to `to`, in the same transaction as `fields`
+  (their `updatedAt` is not touched). All of one event's renames apply at once,
+  so two names can be swapped. **400 `BAD_RENAME`** unless `fields` is also
+  sent, the field is CHOICE before and after, `from` was an option, `to` is one
+  now, and no `from` repeats within a field.
 - `DELETE /api/trackers/:id` → `204`
 - `GET /api/trackers/:id/delete-preview` → `{ events: number }`
 

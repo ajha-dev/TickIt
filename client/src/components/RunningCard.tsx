@@ -26,11 +26,14 @@ export function RunningCard({
   tracker,
   onStop,
   onCount,
+  onEdit,
   pending,
 }: {
   event: Event
   tracker: Tracker | undefined
   onStop: () => void
+  /** Open the edit sheet — fix the start time, type or note while it runs. */
+  onEdit: () => void
   /**
    * The whole tick array this card wants the event to have — absolute, never a
    * delta, so + and Undo are the same call with different arrays. Only ever
@@ -75,6 +78,16 @@ export function RunningCard({
         style={{ background: colour, boxShadow: `0 0 22px ${colour}` }}
       />
 
+      {/* The whole card is the edit target. An overlay rather than a wrapping
+          <button>, because the card already holds buttons (Stop, Count, Undo)
+          and buttons cannot nest; those sit above it on z-[1]. */}
+      <button
+        type="button"
+        onClick={onEdit}
+        aria-label={`Edit ${name}, started ${formatClock(event.startAt)}`}
+        className="absolute inset-0 active:bg-white/[0.03]"
+      />
+
       <div className={counted ? 'py-4 pr-4 pl-5' : 'flex items-stretch gap-3 py-4 pr-4 pl-5'}>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -94,6 +107,7 @@ export function RunningCard({
               <span className="stencil digits tracking-[-0.02em]">{formatStopwatch(elapsed)}</span>
             ) : null}
             {pending ? <span className="stencil text-lavender">· on this phone</span> : null}
+            <span className="stencil text-text-dim">· tap to edit</span>
           </div>
 
           <h2 className="mt-2 truncate text-[21px] leading-tight font-semibold tracking-[-0.02em]">
@@ -136,7 +150,7 @@ export function RunningCard({
             type="button"
             onClick={onStop}
             aria-label={`Stop ${name}`}
-            className="tap flex size-[84px] shrink-0 flex-col items-center justify-center gap-1.5 self-center rounded-2xl border border-ember/35 bg-ember/12 text-ember disabled:opacity-45"
+            className="tap relative z-[1] flex size-[84px] shrink-0 flex-col items-center justify-center gap-1.5 self-center rounded-2xl border border-ember/35 bg-ember/12 text-ember disabled:opacity-45"
           >
             <span aria-hidden className="size-5 rounded-[5px] bg-ember" />
             <span className="text-[11px] font-semibold tracking-[0.16em] uppercase">Stop</span>
@@ -199,7 +213,7 @@ function CountedActions({
   }
 
   return (
-    <div className="mt-3.5 flex items-stretch gap-2.5">
+    <div className="relative z-[1] mt-3.5 flex items-stretch gap-2.5">
       <button
         type="button"
         onClick={add}

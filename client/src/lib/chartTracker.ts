@@ -59,13 +59,12 @@ export interface ChartTrackerSelection {
   tracker: Tracker | null
   /**
    * The non-archived trackers — what "All" draws, and what the picker offers
-   * below it. Archiving hides a tracker from the home grid and now also from
-   * the overlay; it does not erase its history, which is why `selectable` still
-   * includes a remembered archived tracker so a chart left open on one stays
-   * open.
+   * below it. Archiving hides a tracker from the home grid, the overlay and the
+   * picker alike — even one that was being charted when it was archived. Its
+   * history stays on the Timeline, behind "Show archived".
    */
   active: Tracker[]
-  /** What the picker lists: `active`, plus the remembered tracker if archived. */
+  /** What the picker lists. The same as `active`: archived never appear. */
   selectable: Tracker[]
   /** Pass a tracker id, or `ALL`. */
   select: (id: string) => void
@@ -81,7 +80,9 @@ export function useChartTracker(profileId: string, trackers: Tracker[]): ChartTr
 
   const rememberedId = remembered[profileId]
   const active = trackers.filter((t) => t.archivedAt === null)
-  const selectable = trackers.filter((t) => t.archivedAt === null || t.id === rememberedId)
+  // A remembered archived tracker is not offered or charted; the chart falls
+  // back to the first active one, and un-archiving brings the choice back.
+  const selectable = active
 
   // "All" over an empty profile is not a chart, it is an empty grid with a
   // legend of nothing — so it resolves to the same "no trackers" state a

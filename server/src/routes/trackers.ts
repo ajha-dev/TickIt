@@ -1,6 +1,6 @@
 import { asc, count, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
-import { db } from '../db/client.js'
+import { db, sqlite } from '../db/client.js'
 import { events, profiles, trackers, type FieldDef } from '../db/schema.js'
 import { newId } from '../lib/ids.js'
 import { DEFAULT_COLOUR, DEFAULT_ICON, readJson } from '../lib/http.js'
@@ -125,7 +125,61 @@ trackerRoutes.patch('/trackers/:id', async (c) => {
   if (p.counter !== undefined) patch.counter = p.counter
   if (p.gaps !== undefined) patch.gaps = p.gaps
 
-  db.update(trackers).set(patch).where(eq(trackers.id, id)).run()
+  // Renames, checked against both definitions before anything is written.
+  const renames = p.renames ?? []
+  const mapping = new Map<string, Map<string, string>>()
+  if (renames.length > 0) {
+    if (patch.fields === undefined) return c.json({ error: 'BAD_RENAME' }, 400)
+    for (const r of renames) {
+      const before = existing.fields.find((f) => f.id === r.fieldId)
+      const after = patch.fields.find((f) => f.id === r.fieldId)
+      const perField = mapping.get(r.fieldId) ?? new Map<string, string>()
+      const ok =
+        before?.kind === 'CHOICE' &&
+        after?.kind === 'CHOICE' &&
+        (before.options ?? []).includes(r.from) &&
+        (after.options ?? []).includes(r.to) &&
+        r.from !== r.to &&
+        !perField.has(r.from)
+      if (!ok) return c.json({ error: 'BAD_RENAME' }, 400)
+      perField.set(r.from, r.to)
+      mapping.set(r.fieldId, perField)
+    }
+  }
+
+  const apply = sqlite.transaction((): number => {
+    db.update(trackers).set(patch).where(eq(trackers.id, id)).run()
+    if (mapping.size === 0) return 0
+    // Past entries store the option text, so a rename rewrites them in the
+    // same transaction as the definition — never one without the other. All
+    // of an event's renames apply at once, so swapping two names works. The
+    // event's `updatedAt` is left alone: a rename is not a correction of it.
+    let rewritten = 0
+    const rows = db
+      .select({ id: events.id, values: events.values })
+      .from(events)
+      .where(eq(events.trackerId, id))
+      .all()
+    for (const row of rows) {
+      const values = row.values ?? {}
+      let changed = false
+      const next = { ...values }
+      for (const [fieldId, perField] of mapping) {
+        const current = values[fieldId]
+        if (typeof current === 'string' && perField.has(current)) {
+          next[fieldId] = perField.get(current) as string
+          changed = true
+        }
+      }
+      if (changed) {
+        db.update(events).set({ values: next }).where(eq(events.id, row.id)).run()
+        rewritten += 1
+      }
+    }
+    return rewritten
+  })
+  apply()
+
   const row = db.select().from(trackers).where(eq(trackers.id, id)).get()
   return c.json(row)
 })

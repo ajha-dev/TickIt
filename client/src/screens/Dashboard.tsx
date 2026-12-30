@@ -86,8 +86,7 @@ export function DashboardScreen({ profile }: { profile: Profile }) {
 
   // Archived trackers are excluded from All — a tracker deliberately put away
   // should not keep taking up the chart, the same rule the Timeline applies.
-  // A *single* archived tracker can still be charted, because choosing it is an
-  // explicit act rather than a default.
+  // They are not offered as a single chart either (see `useChartTracker`).
   const activeIds = useMemo(() => new Set(active.map((t) => t.id)), [active])
   const events = useMemo(() => {
     if (all) return window.events.filter((e) => activeIds.has(e.trackerId))

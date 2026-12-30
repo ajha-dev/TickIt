@@ -267,6 +267,7 @@ export function EventSheet({
           value={start}
           onChange={setStart}
           accent={colour}
+          onNow={() => setStart(toLocalParts(Date.now()))}
         />
 
         {isSpan ? (
@@ -285,6 +286,13 @@ export function EventSheet({
                     : undefined
             }
             onClear={partsAreEmpty(end) ? undefined : () => setEnd(EMPTY_PARTS)}
+            onNow={() => {
+              // Exact, like the quick lengths: the field only shows minutes, and
+              // "stopped now" should mean now, not the top of this minute.
+              const at = Date.now()
+              setEnd(toLocalParts(at))
+              setEndBaseline(at)
+            }}
           />
         ) : null}
 
@@ -474,6 +482,7 @@ function LocalTimeField({
   accent,
   hint,
   onClear,
+  onNow,
 }: {
   label: string
   value: LocalParts
@@ -481,6 +490,8 @@ function LocalTimeField({
   accent: string
   hint?: string
   onClear?: () => void
+  /** Fill the field with the current time. Nothing is saved until Save. */
+  onNow?: () => void
 }) {
   return (
     <div>
@@ -488,15 +499,28 @@ function LocalTimeField({
         <p className="stencil" style={{ color: accent }}>
           {label}
         </p>
-        {onClear ? (
-          <button
-            type="button"
-            onClick={onClear}
-            className="stencil tap text-text-dim underline-offset-4 active:text-text"
-          >
-            reopen span
-          </button>
-        ) : null}
+        <div className="flex items-baseline gap-4">
+          {onClear ? (
+            <button
+              type="button"
+              onClick={onClear}
+              className="stencil tap text-text-dim underline-offset-4 active:text-text"
+            >
+              reopen span
+            </button>
+          ) : null}
+          {onNow ? (
+            <button
+              type="button"
+              onClick={onNow}
+              aria-label={`Set ${label.toLowerCase()} to now`}
+              className="stencil tap rounded-full border px-3 py-1 active:opacity-70"
+              style={{ color: accent, borderColor: accent }}
+            >
+              now
+            </button>
+          ) : null}
+        </div>
       </div>
 
       <div className="flex gap-2.5">

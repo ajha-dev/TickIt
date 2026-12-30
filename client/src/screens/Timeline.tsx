@@ -153,15 +153,20 @@ export function TimelineScreen({ profile }: { profile: Profile }) {
     [trackerById],
   )
 
-  const filtered = useMemo(
-    () => (filterId === null ? events : events.filter((e) => e.trackerId === filterId)),
-    [events, filterId],
-  )
-  const filterTracker = filterId === null ? undefined : trackerById.get(filterId)
+  // Archived trackers are never a filter choice. A filter left on one that is
+  // archived meanwhile (from another phone) quietly falls back to All, rather
+  // than showing a choice the list no longer offers.
   const filterChoices = useMemo(
-    () => (trackersQuery.data ?? []).filter((t) => t.archivedAt === null || t.id === filterId),
-    [trackersQuery.data, filterId],
+    () => (trackersQuery.data ?? []).filter((t) => t.archivedAt === null),
+    [trackersQuery.data],
   )
+  const activeFilterId =
+    filterId !== null && filterChoices.some((t) => t.id === filterId) ? filterId : null
+  const filtered = useMemo(
+    () => (activeFilterId === null ? events : events.filter((e) => e.trackerId === activeFilterId)),
+    [events, activeFilterId],
+  )
+  const filterTracker = activeFilterId === null ? undefined : trackerById.get(activeFilterId)
 
   const archivedCount = useMemo(() => filtered.filter(isArchived).length, [filtered, isArchived])
 
@@ -255,7 +260,7 @@ export function TimelineScreen({ profile }: { profile: Profile }) {
               Try again
             </button>
           </div>
-        ) : shown.length === 0 && filterId !== null && archivedCount === 0 ? (
+        ) : shown.length === 0 && activeFilterId !== null && archivedCount === 0 ? (
           <div className="rounded-tile hairline bg-ink-850 p-5">
             <p className="stencil">nothing for this filter</p>
             <p className="mt-2.5 text-[19px] leading-snug tracking-[-0.02em] text-balance">
@@ -349,7 +354,7 @@ export function TimelineScreen({ profile }: { profile: Profile }) {
       >
         {[null, ...filterChoices].map((candidate) => {
           const id = candidate?.id ?? null
-          const current = id === filterId
+          const current = id === activeFilterId
           return (
             <button
               key={id ?? '*all'}

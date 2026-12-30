@@ -9,6 +9,7 @@ import {
 import * as api from '../api.ts'
 import { AlreadyRunningError } from '../api.ts'
 import { cancelPending, enqueue, enqueueCount, flush, uuidv7 } from './outbox.ts'
+import type { OptionRename } from './fields.ts'
 import type { Event, FieldDefInput, Profile, Tracker, TrackerType } from '../types.ts'
 
 export const keys = {
@@ -133,6 +134,7 @@ export function useUpdateTracker(
       fields?: FieldDefInput[]
       counter?: boolean
       gaps?: boolean
+      renames?: OptionRename[]
     }
   }
 > {
@@ -147,7 +149,7 @@ export function useUpdateTracker(
         // `fields` is deliberately left out of the optimistic merge: new fields
         // have no id until the server mints one, and rendering an id-less field
         // would break every lookup keyed on it. Fields settle on the refetch.
-        const { fields: _fields, ...rest } = patch
+        const { fields: _fields, renames: _renames, ...rest } = patch
         qc.setQueryData<Tracker[]>(
           key,
           previous.map((t) => (t.id === id ? { ...t, ...rest } : t)),
@@ -158,8 +160,14 @@ export function useUpdateTracker(
     onError: (_err, _vars, ctx) => {
       if (ctx?.previous) qc.setQueryData(keys.trackers(profileId), ctx.previous)
     },
-    onSettled: () => {
+    onSettled: (_data, _err, { patch }) => {
       void qc.invalidateQueries({ queryKey: keys.trackers(profileId) })
+      // A rename rewrote past entries on the server; every cached day holding
+      // the old option text is stale.
+      if (patch.renames && patch.renames.length > 0) {
+        void qc.invalidateQueries({ queryKey: keys.events(profileId) })
+        void qc.invalidateQueries({ queryKey: keys.running(profileId) })
+      }
     },
   })
 }

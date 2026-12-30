@@ -165,6 +165,18 @@ export const patchTrackerSchema = z.object({
   // identity. Existing events keep whatever ticks they already have.
   counter: z.boolean().optional(),
   gaps: z.boolean().optional(),
+  // CHOICE options renamed in place. Only meaningful alongside `fields`; the
+  // route checks each against the old and new definitions (BAD_RENAME).
+  renames: z
+    .array(
+      z.object({
+        fieldId: z.string().min(1),
+        from: z.string().min(1).max(16),
+        to: z.string().min(1).max(16),
+      }),
+    )
+    .max(MAX_OPTIONS)
+    .optional(),
 })
 
 /* -------------------------------------------------------------------- events */

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { previewTrackerDelete } from '../api.ts'
 import { nextColour, safeColour } from '../lib/colours.ts'
-import { draftsAreValid, toDrafts, toPayload, type FieldDraft } from '../lib/fields.ts'
+import { draftsAreValid, toDrafts, toPayload, toRenames, type FieldDraft } from '../lib/fields.ts'
 import { hapticLog, hapticUndo } from '../lib/haptics.ts'
 import { useCreateTracker, useDeleteTracker, useUpdateTracker } from '../lib/queries.ts'
 import { summariseReminder, useReminders } from '../lib/remindersApi.ts'
@@ -142,9 +142,17 @@ export function TrackerSheets({
     const gaps = type === 'INTERVAL' && draft.gaps
 
     if (editing) {
+      const renames = toRenames(draft.fields)
       updateTracker.mutate({
         id: editing.id,
-        patch: { name, colour: draft.colour, fields, counter, gaps },
+        patch: {
+          name,
+          colour: draft.colour,
+          fields,
+          counter,
+          gaps,
+          ...(renames.length > 0 ? { renames } : {}),
+        },
       })
     } else {
       hapticLog()

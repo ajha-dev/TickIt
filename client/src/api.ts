@@ -173,6 +173,9 @@ export function updateTracker(
     /** Configuration, not identity — unlike `type` this may change after
      *  creation. Turning it off leaves existing counts intact. */
     counter?: boolean
+    /** CHOICE options renamed in place. The server rewrites past entries
+     *  holding `from` to `to`, in the same transaction as `fields`. */
+    renames?: { fieldId: string; from: string; to: string }[]
     gaps?: boolean
   },
 ): Promise<Tracker> {

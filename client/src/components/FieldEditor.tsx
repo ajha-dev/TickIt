@@ -114,7 +114,8 @@ function FieldCard({
       {draft.kind === 'CHOICE' ? (
         <OptionsEditor
           options={draft.options}
-          onChange={(options) => onChange({ ...draft, options })}
+          origins={draft.origins}
+          onChange={(options, origins) => onChange({ ...draft, options, origins })}
         />
       ) : null}
 
@@ -157,13 +158,18 @@ const nextOptionKey = () => `opt-${(optionKey += 1)}`
  *   shuffling this list can never repoint a logged value at a different answer.
  *   The rows are keyed by a local id rather than by index precisely so the
  *   input — and the focus inside it — travels with its option.
+ * - **Editing a saved option's text renames it**, past entries included. Each
+ *   row carries its original text in `origins` through every edit, move and
+ *   removal, so the save can tell a rename from a remove-and-add.
  */
 function OptionsEditor({
   options,
+  origins,
   onChange,
 }: {
   options: string[]
-  onChange: (next: string[]) => void
+  origins: (string | null)[]
+  onChange: (next: string[], nextOrigins: (string | null)[]) => void
 }) {
   const [keys, setKeys] = useState<string[]>(() => options.map(nextOptionKey))
 
@@ -181,9 +187,9 @@ function OptionsEditor({
   const move = useCallback(
     (from: number, to: number) => {
       setKeys((current) => arrayMove(current, from, to))
-      onChange(arrayMove(options, from, to))
+      onChange(arrayMove(options, from, to), arrayMove(origins, from, to))
     },
-    [options, onChange],
+    [options, origins, onChange],
   )
 
   const reorder = useListReorder(options.length, move)
@@ -192,6 +198,11 @@ function OptionsEditor({
   // Dashboard stops colouring by this field. Said here, where the decision is
   // being made, rather than only where the consequence shows up.
   const beyondPalette = options.length > TRACKER_COLOURS.length
+  const renamed = options.flatMap((option, i): [string, string][] => {
+    const from = origins[i]
+    const to = option.trim()
+    return from != null && to.length > 0 && to !== from ? [[from, to]] : []
+  })
 
   return (
     <div className="mt-2.5">
@@ -220,7 +231,12 @@ function OptionsEditor({
             <input
               aria-label={`Option ${i + 1}`}
               value={option}
-              onChange={(e) => onChange(options.map((o, j) => (j === i ? e.target.value : o)))}
+              onChange={(e) =>
+                onChange(
+                  options.map((o, j) => (j === i ? e.target.value : o)),
+                  origins,
+                )
+              }
               placeholder={i === 0 ? 'Left' : i === 1 ? 'Right' : 'Option'}
               maxLength={MAX_OPTION_LENGTH + 4}
               autoCapitalize="sentences"
@@ -231,7 +247,13 @@ function OptionsEditor({
             <IconButton
               label={`Remove option ${i + 1}`}
               disabled={options.length <= 2}
-              onClick={() => onChange(options.filter((_, j) => j !== i))}
+              onClick={() => {
+                setKeys((current) => current.filter((_, j) => j !== i))
+                onChange(
+                  options.filter((_, j) => j !== i),
+                  origins.filter((_, j) => j !== i),
+                )
+              }}
               path="M7 7l10 10M17 7L7 17"
             />
           </div>
@@ -252,13 +274,20 @@ function OptionsEditor({
           type="button"
           onClick={() => {
             setKeys((current) => [...current, nextOptionKey()])
-            onChange([...options, ''])
+            onChange([...options, ''], [...origins, null])
           }}
           className="tap mt-1 self-start rounded-lg px-1 py-1.5 text-[13px] text-periwinkle"
         >
           + Add option
         </button>
       )}
+
+      {renamed.length > 0 ? (
+        <p role="status" className="mt-2 text-[12px] leading-snug text-text-dim">
+          {renamed.map(([from, to]) => `“${from}” → “${to}”`).join(', ')} — past entries are
+          renamed too.
+        </p>
+      ) : null}
 
       {beyondPalette ? (
         <p className="mt-2 text-[12px] leading-snug text-text-dim">

@@ -1,9 +1,10 @@
 import { useCallback, useMemo, useState } from 'react'
 import { Link } from 'wouter'
 
-import { isAlreadyRunning } from '../api.ts'
+import { ApiError, isAlreadyRunning } from '../api.ts'
 import { CaptureSheet } from '../components/CaptureSheet.tsx'
 import { ContractionSummary } from '../components/ContractionSummary.tsx'
+import { EventSheet, type EventPatch } from '../components/EventSheet.tsx'
 import { RunningCard } from '../components/RunningCard.tsx'
 import { Sheet, SheetButton } from '../components/Sheet.tsx'
 import { TrackerSheets, type TrackerSheetState } from '../components/TrackerSheets.tsx'
@@ -24,6 +25,7 @@ import {
   useStartSpan,
   useStopSpan,
   useTrackers,
+  useUpdateEvent,
 } from '../lib/queries.ts'
 import { formatClock, useNow } from '../lib/time.ts'
 import { useReorderTrackers } from '../lib/trackerOrder.ts'
@@ -79,6 +81,7 @@ export function Home({
   const stopSpan = useStopSpan(profileId)
   const countSpan = useCountSpan(profileId)
   const deleteEvent = useDeleteEvent(profileId)
+  const updateEvent = useUpdateEvent(profileId)
   const captureValues = useCaptureValues(profileId)
 
   const [toast, setToast] = useState<ToastState | null>(null)
@@ -87,6 +90,10 @@ export function Home({
   const [switching, setSwitching] = useState(false)
   const [editing, setEditing] = useState(false)
   const [sheet, setSheet] = useState<TrackerSheetState>(null)
+  // The running span open in the edit sheet, by id: the event itself is read
+  // fresh from the running list, so a count tapped meanwhile is not lost.
+  const [runEditId, setRunEditId] = useState<string | null>(null)
+  const [runEditError, setRunEditError] = useState<string | null>(null)
 
   const all = useMemo(() => trackersQuery.data ?? [], [trackersQuery.data])
   const trackers = useMemo(() => all.filter((t) => t.archivedAt === null), [all])
@@ -130,6 +137,35 @@ export function Home({
       )
       .sort((a, b) => a.startAt - b.startAt)
   }, [runningQuery.data, queuedRunning, profileId, trackerById])
+
+  const runEditEvent = runEditId === null ? null : (running.find((e) => e.id === runEditId) ?? null)
+
+  const closeRunEdit = useCallback(() => {
+    setRunEditError(null)
+    setRunEditId(null)
+  }, [])
+
+  const onSaveRunEdit = useCallback(
+    (patch: EventPatch) => {
+      if (runEditId === null) return
+      setRunEditError(null)
+      updateEvent.mutate(
+        { id: runEditId, patch },
+        {
+          onSuccess: () => setRunEditId(null),
+          onError: (e) => setRunEditError(e instanceof ApiError ? e.code : 'UNKNOWN'),
+        },
+      )
+    },
+    [runEditId, updateEvent],
+  )
+
+  const onDeleteRunEdit = useCallback(() => {
+    if (runEditId === null) return
+    hapticUndo()
+    deleteEvent.mutate(runEditId)
+    setRunEditId(null)
+  }, [runEditId, deleteEvent])
 
   /**
    * The answer is not in yet — no cached list, no queued span, still fetching.
@@ -453,6 +489,10 @@ export function Home({
                 pending={isPending(event.id)}
                 onCount={(ticks) => onCount(event, ticks)}
                 onStop={() => onStop(event.id)}
+                onEdit={() => {
+                  setRunEditError(null)
+                  setRunEditId(event.id)
+                }}
               />
             ))}
           </section>
@@ -679,6 +719,20 @@ export function Home({
           Leave it running
         </SheetButton>
       </Sheet>
+
+      {/* The same edit sheet as the Timeline's, for the span still running —
+          so a start tapped late can be fixed without leaving Home. */}
+      {runEditEvent ? (
+        <EventSheet
+          event={runEditEvent}
+          tracker={trackerById.get(runEditEvent.trackerId)}
+          onSave={onSaveRunEdit}
+          onDelete={onDeleteRunEdit}
+          onClose={closeRunEdit}
+          saving={updateEvent.isPending}
+          error={runEditError}
+        />
+      ) : null}
 
       {/* Opens over an event that is already saved. Dismissing it changes
           nothing about the log. */}

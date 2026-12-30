@@ -42,6 +42,20 @@ export interface FieldDraft {
   kind: FieldKind
   unit: string
   options: string[]
+  /**
+   * Parallel to `options`: what each row was called when the sheet opened, or
+   * null for a row added since. It travels with its row through edits, moves
+   * and removals, and is what tells a *rename* (same row, new text) apart from
+   * a removal plus an addition — see `toRenames`.
+   */
+  origins: (string | null)[]
+}
+
+/** One option renamed in place. Past entries holding `from` become `to`. */
+export interface OptionRename {
+  fieldId: string
+  from: string
+  to: string
 }
 
 let localKey = 0
@@ -57,6 +71,7 @@ export function blankDraft(kind: FieldKind = 'CHOICE'): FieldDraft {
     kind,
     unit: '',
     options: kind === 'CHOICE' ? ['', ''] : [],
+    origins: kind === 'CHOICE' ? [null, null] : [],
   }
 }
 
@@ -69,6 +84,7 @@ export function toDrafts(fields: readonly FieldDef[] | undefined): FieldDraft[] 
     kind: field.kind,
     unit: field.unit ?? '',
     options: field.options ? [...field.options] : field.kind === 'CHOICE' ? ['', ''] : [],
+    origins: field.options ? [...field.options] : field.kind === 'CHOICE' ? [null, null] : [],
   }))
 }
 
@@ -79,6 +95,7 @@ export function withKind(draft: FieldDraft, kind: FieldKind): FieldDraft {
     kind,
     unit: kind === 'NUMBER' ? draft.unit : '',
     options: kind === 'CHOICE' ? (draft.options.length > 0 ? draft.options : ['', '']) : [],
+    origins: kind === 'CHOICE' ? (draft.options.length > 0 ? draft.origins : [null, null]) : [],
   }
 }
 
@@ -138,6 +155,27 @@ export function toPayload(drafts: readonly FieldDraft[]): FieldDefInput[] {
 
     return field
   })
+}
+
+/**
+ * The options renamed in place on fields that already exist. Past entries store
+ * the option *text*, so without this a rename would leave every old entry
+ * holding a name the field no longer offers. Clearing a row's text is not a
+ * rename (that row is dropped by `toPayload`), and a new field has no history.
+ */
+export function toRenames(drafts: readonly FieldDraft[]): OptionRename[] {
+  const out: OptionRename[] = []
+  for (const draft of drafts) {
+    if (!draft.id || draft.kind !== 'CHOICE') continue
+    draft.options.forEach((option, i) => {
+      const from = draft.origins[i]
+      const to = option.trim()
+      if (from != null && to.length > 0 && to !== from) {
+        out.push({ fieldId: draft.id as string, from, to })
+      }
+    })
+  }
+  return out
 }
 
 /* ------------------------------------------------------------- values ---- */
